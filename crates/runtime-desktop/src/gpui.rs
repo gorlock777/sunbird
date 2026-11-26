@@ -269,6 +269,7 @@ static SYMBOLS: OnceLock<GpuiSymbols> = OnceLock::new();
 enum Tab {
    Plugins,
    Catalog,
+   Themes,
    General,
 }
 
@@ -320,6 +321,8 @@ enum Action {
       value:  String,
    },
    ToggleCatalogGroup(u8),
+   ApplyTheme(Option<String>),
+   OpenThemesFolder,
    ToggleStaff,
    ReloadAll,
    OpenDevTools,
@@ -448,6 +451,15 @@ unsafe extern "C" fn button_callback(
                0 => ui.cat_desktop_open = !ui.cat_desktop_open,
                1 => ui.cat_partial_open = !ui.cat_partial_open,
                _ => ui.cat_mobile_open = !ui.cat_mobile_open,
+            }
+         },
+         Action::ApplyTheme(name) => {
+            crate::themes::set_active(name.as_deref());
+         },
+         Action::OpenThemesFolder => {
+            if let Some(dir) = crate::themes::themes_dir() {
+               let _ = std::fs::create_dir_all(&dir);
+               let _ = phoenix_ui_desktop::open_url(&dir.to_string_lossy());
             }
          },
          Action::ReloadAll => phoenix_runtime::reload_all(),
@@ -1319,6 +1331,14 @@ pub fn render_sunbird_page(sret: *mut RawAnyElement) -> bool {
    );
    tab_bar = b.push_button(
       tab_bar,
+      "sunbird-tab-themes",
+      "Themes",
+      variant_for(Tab::Themes),
+      BtnSize::Small,
+      Action::SetTab(Tab::Themes),
+   );
+   tab_bar = b.push_button(
+      tab_bar,
       "sunbird-tab-general",
       "General & Updates",
       variant_for(Tab::General),
@@ -1345,6 +1365,9 @@ pub fn render_sunbird_page(sret: *mut RawAnyElement) -> bool {
       Tab::Catalog => {
          let installed: HashSet<String> = plugins.iter().map(|p| p.name.clone()).collect();
          root = render_catalog_tab(&b, root, &installed, cat_desktop, cat_partial, cat_mobile);
+      },
+      Tab::Themes => {
+         root = render_themes_tab(&b, root);
       },
       Tab::General => {
          root = render_general_tab(&b, root);
@@ -1903,6 +1926,81 @@ fn render_catalog_tab(
             mobile_open,
          );
       },
+   }
+   root
+}
+
+fn render_themes_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
+   let active = crate::themes::active_name();
+   let themes = crate::themes::list_themes();
+
+   let mut header = b.h_row(8.0, true);
+   header = b.push_button(
+      header,
+      "sunbird-themes-open-dir",
+      "Open Themes Folder",
+      BtnVariant::Secondary,
+      BtnSize::Small,
+      Action::OpenThemesFolder,
+   );
+   if active.is_some() {
+      header = b.push_button(
+         header,
+         "sunbird-themes-disable",
+         "Disable Theme",
+         BtnVariant::Critical,
+         BtnSize::Small,
+         Action::ApplyTheme(None),
+      );
+   }
+   root = b.push_div(root, header);
+
+   for theme in &themes {
+      let file_name = if theme.name == "midnight" {
+         "midnight.theme.css".to_owned()
+      } else {
+         theme.name.clone()
+      };
+      let is_active = active.as_deref() == Some(file_name.as_str());
+      let title = if theme.version.is_empty() {
+         theme.name.clone()
+      } else {
+         format!("{} v{}", theme.name, theme.version)
+      };
+      let subtitle = if theme.author.is_empty() {
+         theme.description.clone()
+      } else if theme.description.is_empty() {
+         format!("by {}", theme.author)
+      } else {
+         format!("by {} — {}", theme.author, theme.description)
+      };
+
+      let mut card = b.card(is_active);
+      let mut row = b.h_row(8.0, true);
+      let mut info = b.v_col(2.0);
+      if let Some(t) = b.text_line(&title, TEXT, 14.0) {
+         info = b.push_div(info, t);
+      }
+      if !subtitle.is_empty()
+         && let Some(s) = b.text_line(&subtitle, MUTED, 12.0)
+      {
+         info = b.push_div(info, s);
+      }
+      row = b.push_div(row, info);
+      row = b.push_button(
+         row,
+         &format!("sunbird-theme-{}", theme.name),
+         if is_active { "Active" } else { "Apply" },
+         if is_active {
+            BtnVariant::Primary
+         } else {
+            BtnVariant::Secondary
+         },
+         BtnSize::Small,
+         Action::ApplyTheme(if is_active { None } else { Some(file_name) }),
+      );
+      card = b.push_div(card, row);
+      root = b.push_div(root, card);
    }
    root
 }

@@ -16,6 +16,7 @@ mod modal;
 mod os;
 mod settings;
 mod staff;
+mod themes;
 
 use std::{
    ffi::c_void,
@@ -236,6 +237,8 @@ impl Platform for Desktop {
          return;
       };
       let _ = std::fs::create_dir_all(state.plugins_dir());
+      let sunbird_dir = state.plugins_dir();
+      themes::init(sunbird_dir.parent().unwrap_or(&sunbird_dir));
       remote::set_flag(true);
       // Desktop keeps the shell on, so any local process could reach `/eval`
       // and the session; only holders of this start's token get in.
